@@ -37,8 +37,8 @@ model.save("my_model")
 
 ```python
 model = EcoLocator(
-    nlayers=4,          # dense ELU layers of the location trunk
-    width=128,          # units per trunk layer
+    nlayers=10,         # dense ELU layers of the location trunk
+    width=256,          # units per trunk layer
     dropout_prop=0.25,  # dropout after each trunk layer
     input_dropout=0.1,  # dropout on the genotypes
     weight_decay=2e-4,  # L2 decay of the trunk and the correction heads

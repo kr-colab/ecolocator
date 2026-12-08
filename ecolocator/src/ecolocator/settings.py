@@ -3,8 +3,8 @@ command line. This module imports no TensorFlow, so the command line can
 read the defaults without loading it."""
 
 NETWORK_DEFAULTS = dict(
-    nlayers=4,
-    width=128,
+    nlayers=10,
+    width=256,
     dropout_prop=0.25,
     input_dropout=0.1,
     weight_decay=2e-4,

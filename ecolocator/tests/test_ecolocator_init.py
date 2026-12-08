@@ -4,8 +4,8 @@ from ecolocator import EcoLocator
 def test_ecolocator_init_defaults():
     """EcoLocator initializes with correct default hyperparameters"""
     model = EcoLocator()
-    assert model.nlayers == 4
-    assert model.width == 128
+    assert model.nlayers == 10
+    assert model.width == 256
     assert model.dropout_prop == 0.25
     assert model.input_dropout == 0.1
     assert model.weight_decay == 2e-4
