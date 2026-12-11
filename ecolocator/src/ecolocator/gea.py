@@ -1,20 +1,44 @@
 """Location-corrected genotype-environment association (GEA).
 
-For every SNP j and environmental variable e, the test fits by least squares
+The test asks, for every SNP j and environmental variable e, whether the
+genotype g_j (0/1/2) is associated with env_e beyond population structure.
+Structure is described by a smooth surface over the samples' locations as
+predicted from their genotypes by EcoLocator: a tensor product of cubic
+B-splines in x and y.
 
-    g_j = b0 + b_e * env_e + f(x_hat, y_hat) + error
+The surface is a set of spatial patterns, and each pattern gets a weight that
+says how strongly the SNPs of the whole genome follow it:
 
-with g_j the genotype (0/1/2), env_e the environment at the sample's origin,
-and f a smooth 2-D function of the sample's location as predicted from its
-genotype by EcoLocator: a tensor product of cubic B-splines in x and y. The
-statistic is ``z = b_e / SE(b_e)``. The z-scores of all tested SNPs are
-calibrated by the genomic inflation factor, ``GIF = median(z^2) / 0.456``,
-as in LFMM2: ``z_cal = z / sqrt(GIF)`` and ``p = 2 * Phi(-abs(z_cal))``.
-q-values are Benjamini-Hochberg.
+    g_j = mu + b * env_e + P u + eps,   u_k ~ N(0, delta_k * s2),
+                                        eps ~ N(0, s2 * I)
+
+P holds the patterns (orthonormal columns) and delta_k is the variance of
+pattern k relative to the residual variance, estimated from all tested SNPs.
+The covariance of a SNP over samples is then ``s2 * S`` with
+``S = P diag(1 + delta) P' + (I - P P')``. The statistic is
+
+    t = env_e' W g_j,   W = P diag((1 + delta)^-gamma) P' + (I - P P')
+
+with variance ``s2 * env_e' W S W env_e`` under the null, and
+``z = t / SE(t)``. With ``gamma = 0.5`` (the default) the genotype is whitened
+by ``S^-1/2`` and then correlated with the environment as it is;
+``gamma = 1`` is generalized least squares; ``gamma = 0`` is the plain
+regression statistic with the standard error of the model. A SNP is
+significant when its cline with the environment is steeper than the clines
+of the genome along the same patterns.
+
+``z`` is divided by the square root of the genomic inflation factor,
+``GIF = median(z^2) / 0.455``, only when the GIF is above 1 (genomic control,
+as in LFMM2): ``p = 2 * Phi(-abs(z_cal))``. q-values are Benjamini-Hochberg.
+
+With ``fixed_surface`` the test is its earlier form: the surface is a fixed
+covariate in the regression of g_j on env_e, and z is always divided by
+sqrt(GIF). That form loses its power when the environment is itself a
+function of location at the scale of the sample: a gradient, or samples
+taken in demes.
 
 The predicted location is what the genotypes say about where a sample comes
-from, so it summarizes population structure, the confounder of a GEA. The
-true location would also carry the environment and remove its signal. Each
+from, so it summarizes population structure, the confounder of a GEA. Each
 sample's location should come from a model that did not see it, for
 example the leave-one-out predictions of ``EcoLocator.fit_predict_loo``
 (``ecolocator loo``).
@@ -32,7 +56,7 @@ from sklearn.preprocessing import SplineTransformer
 from .utils import covariate_columns, filter_snps, read_genotypes
 
 # median of the chi-square distribution with one degree of freedom
-CHI2_MEDIAN = 0.456
+CHI2_MEDIAN = 0.4549
 
 
 def knots_for(n_samples: int, n_knots: int, min_per_term: int = 10) -> int:
@@ -85,18 +109,83 @@ def env_effects(genotypes: np.ndarray, env: np.ndarray, basis: np.ndarray):
     return beta, np.sqrt(np.maximum(resid_var, 1e-12) / ee)
 
 
+def surface_patterns(locations: np.ndarray, n_knots: int) -> np.ndarray:
+    """Orthonormal basis of the centred location_basis: samples x k, with
+    k = (n_knots + 2)^2 - 1."""
+    B = location_basis(locations, n_knots)
+    U, s, _ = np.linalg.svd(B - B.mean(axis=0), full_matrices=False)
+    return U[:, s > 1e-10 * s[0]]
+
+
+def pattern_weights(genotypes: np.ndarray, patterns: np.ndarray):
+    """The spatial patterns that the genotypes follow and their variance
+    ratios. ``genotypes``: centred, samples x SNPs. ``patterns``:
+    surface_patterns.
+
+    The coordinates of the standardized SNPs on the surface have a
+    covariance across SNPs. Its eigenvectors, as patterns over samples, are
+    returned with ``delta = eigenvalue / residual variance - 1`` (not below
+    0), where the residual variance is the mean variance of a standardized
+    SNP per direction outside the surface."""
+    n, k = patterns.shape
+    if n - 1 - k < 1:
+        raise ValueError("too few samples for the location surface; lower n_knots")
+    Gs = genotypes / genotypes.std(axis=0, ddof=1)
+    T = patterns.T @ Gs
+    lam, R = np.linalg.eigh(T @ T.T / Gs.shape[1])
+    resid = float(((n - 1) - np.einsum("ij,ij->j", T, T)).mean() / (n - 1 - k))
+    return patterns @ R, np.maximum(lam / resid - 1, 0.0)
+
+
+def weighted_effects(
+    genotypes: np.ndarray,
+    env: np.ndarray,
+    patterns: np.ndarray,
+    delta: np.ndarray,
+    gamma: float,
+):
+    """Effect of one environmental variable (centred) on every SNP (columns
+    of the centred ``genotypes``) and its standard error: the statistic
+    ``e' W g`` with pattern weights ``(1 + delta)^-gamma``, with variance
+    ``s2 * e' W S W e``. ``s2`` is the SNP's residual variance after its
+    fitted effect, measured with ``S^-1``."""
+    n = len(env)
+    a, C = patterns.T @ env, patterns.T @ genotypes  # pattern coordinates
+    ee, eg = env @ env, env @ genotypes
+    gg = np.einsum("ij,ij->j", genotypes, genotypes)
+    w = delta / (1 + delta)  # S^-1 = I - P diag(w) P'
+    ee_i = ee - (w * a**2).sum()
+    eg_i = eg - (w * a) @ C
+    gg_i = gg - (w[:, None] * C**2).sum(axis=0)
+    u = (1 + delta) ** (-gamma)
+    num = eg - ((1 - u) * a) @ C  # e' W g
+    ewe = ee - ((1 - u) * a**2).sum()  # e' W e
+    var = ee - (a**2).sum() + (a**2 * u**2 * (1 + delta)).sum()  # e' W S W e
+    beta = num / ewe
+    s2 = np.maximum(gg_i - 2 * beta * eg_i + beta**2 * ee_i, 1e-12) / (n - 2)
+    return beta, np.sqrt(s2 * var) / ewe
+
+
 def corrected_gea(
     genotypes: np.ndarray,
     env: pd.DataFrame,
     locations: np.ndarray,
     snp_ids=None,
     n_knots: int = 5,
+    gamma: float = 0.5,
+    fixed_surface: bool = False,
     min_per_term: int = 10,
     min_mac: int = 2,
     min_maf: float = 0.05,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """The location-corrected GEA of every SNP against every environmental
     variable.
+
+    ``n_knots``: knots per axis of the spline surface of the locations.
+    ``gamma``: the weighting of the spatial patterns in the statistic, from 0
+    to 1 (module docstring). ``fixed_surface``: the earlier form of the
+    test, with the surface as a fixed covariate; ``n_knots`` is then lowered
+    until there are ``min_per_term`` samples per basis function.
 
     ``genotypes``: samples x SNPs, 0/1/2 counts; NaN for missing calls, which
     are set to the SNP's mean. ``env``: one column per environmental
@@ -135,13 +224,25 @@ def corrected_gea(
     rows, cols = np.nonzero(missing[:, keep])
     G[rows, cols] = mean[cols]
 
-    knots = knots_for(len(G), n_knots, min_per_term)
-    beta, se = env_effects(G, env.to_numpy(dtype=float), location_basis(xy, knots))
+    if not 0 <= gamma <= 1:
+        raise ValueError("gamma must be between 0 and 1")
+    E = env.to_numpy(dtype=float)
+    if fixed_surface:
+        knots = knots_for(len(G), n_knots, min_per_term)
+        beta, se = env_effects(G, E, location_basis(xy, knots))
+    else:
+        knots = n_knots
+        Gc = G - G.mean(axis=0)
+        P, delta = pattern_weights(Gc, surface_patterns(xy, knots))
+        fits = [weighted_effects(Gc, e - e.mean(), P, delta, gamma) for e in E.T]
+        beta, se = (np.array(x) for x in zip(*fits))
     results, summary = [], []
     for name, b, s in zip(env.columns, beta, se):
         z = b / s
-        gif = np.median(z**2) / CHI2_MEDIAN
-        z_cal = z / np.sqrt(gif)
+        gif = float(np.median(z**2) / CHI2_MEDIAN)
+        # The earlier form always divides by the GIF; the weighted test is
+        # close to calibrated, so it is only corrected for inflation.
+        z_cal = z / np.sqrt(gif if fixed_surface else max(gif, 1.0))
         p = 2 * norm.sf(np.abs(z_cal))
         q = false_discovery_control(p)
         results.append(

@@ -450,6 +450,24 @@ def gea(
     n_knots: int = typer.Option(
         5, help="Knots per axis of the spline of the predicted location."
     ),
+    gamma: float = typer.Option(
+        0.5,
+        min=0.0,
+        max=1.0,
+        help=(
+            "Weighting of the spatial patterns in the statistic: 1 is "
+            "generalized least squares, 0 the plain regression statistic "
+            "with the model's standard error."
+        ),
+    ),
+    fixed_surface: bool = typer.Option(
+        False,
+        "--fixed-surface",
+        help=(
+            "The earlier form of the test: the spline of the predicted "
+            "location as a fixed covariate."
+        ),
+    ),
     min_mac: int = typer.Option(
         2, help="Test SNPs with at least this minor-allele count."
     ),
@@ -462,8 +480,9 @@ def gea(
     ),
 ) -> None:
     """Location-corrected GEA: each SNP against each environmental variable,
-    with a spline of the predicted location as the correction for population
-    structure. Also writes <out-stem>_summary.tsv (one row per variable)."""
+    with population structure described by a spline surface of the predicted
+    location whose spatial patterns are weighted by how strongly the genome
+    follows them. Also writes <out-stem>_summary.tsv (one row per variable)."""
     from .gea import run_corrected_gea
 
     names = [e.strip() for e in env.split(",")] if env else None
@@ -474,6 +493,8 @@ def gea(
             str(locations),
             env_names=names,
             n_knots=n_knots,
+            gamma=gamma,
+            fixed_surface=fixed_surface,
             min_mac=min_mac,
             min_maf=min_maf,
         )
