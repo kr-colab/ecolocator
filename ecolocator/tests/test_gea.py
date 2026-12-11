@@ -169,7 +169,8 @@ def test_weighted_gea_weights_and_calibration():
     np.testing.assert_allclose(results.z_cal, results.z / np.sqrt(max(gif, 1.0)))
     with pytest.raises(ValueError):
         corrected_gea(G, pd.DataFrame({"env": env}), xy, gamma=1.5)
-        
+
+
 def test_weighted_gea_finds_clines_along_a_gradient():
     """testing that the weighted test finds SNPs with steep clines along an environmental gradient, where the fixed surface finds none"""
     rng = np.random.default_rng(0)
