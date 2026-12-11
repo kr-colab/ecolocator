@@ -169,3 +169,31 @@ def test_weighted_gea_weights_and_calibration():
     np.testing.assert_allclose(results.z_cal, results.z / np.sqrt(max(gif, 1.0)))
     with pytest.raises(ValueError):
         corrected_gea(G, pd.DataFrame({"env": env}), xy, gamma=1.5)
+        
+def test_weighted_gea_finds_clines_along_a_gradient():
+    """testing that the weighted test finds SNPs with steep clines along an environmental gradient, where the fixed surface finds none"""
+    rng = np.random.default_rng(0)
+    n, n_null, n_causal = 600, 200, 5
+    xy = rng.uniform(0, 5, size=(n, 2))
+    gradient = (xy[:, 0] - 2.5) / 2.5
+    # the environment is almost entirely a function of location
+    env = gradient + 0.1 * rng.normal(size=n)
+    G = []
+    for _ in range(n_null):
+        a, b, c = rng.normal(size=3)
+        logit = 0.7 * (a * np.sin(xy[:, 0] + c) + b * (xy[:, 1] - 2.5) / 2.5)
+        G.append(rng.binomial(2, 1 / (1 + np.exp(-logit))))
+    # causal SNPs: clines along the gradient steeper than those of the null SNPs
+    for _ in range(n_causal):
+        G.append(rng.binomial(2, 1 / (1 + np.exp(-3.0 * gradient))))
+    G = np.column_stack(G).astype(float)
+    E = pd.DataFrame({"env": env})
+    weighted, summary = corrected_gea(G, E, xy, min_maf=0.0)
+    fixed, _ = corrected_gea(G, E, xy, min_maf=0.0, fixed_surface=True)
+    causal = weighted.snp_id >= n_null
+    # structure is handled by the model, not left to genomic control (the
+    # same regression without the patterns has a GIF of ~20 here)
+    assert summary.loc[0, "gif"] < 2
+    assert weighted.loc[causal, "q"].max() < 0.05
+    assert (weighted.loc[~causal, "q"] < 0.05).sum() <= 2
+    assert fixed.loc[causal, "q"].min() > 0.05
