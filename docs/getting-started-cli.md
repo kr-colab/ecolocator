@@ -198,12 +198,11 @@ absolute values, as for every column.
 ## `ecolocator gea`
 
 Tests every SNP against every environmental variable with a correction for
-population structure: for SNP j and variable e, a least-squares fit of
-`g_j = b0 + b_e * env_e + f(x_hat, y_hat)`, where `f` is a smooth 2-D spline
-of each sample's **predicted** location. The predicted location summarizes
-what the genotypes say about origin, which is population structure; the true
-location would also carry the environment. Each sample's location must come
-from a model that did not see it, such as the output of `ecolocator loo`:
+population structure, described by a smooth 2-D spline surface of each
+sample's **predicted** location. The predicted location summarizes what the
+genotypes say about origin, which is population structure; the true location
+would also carry the environment. Each sample's location must come from a
+model that did not see it, such as the output of `ecolocator loo`:
 
 ```bash
 ecolocator loo -g data/genotypes.tsv -s data/samples.tsv -o out/loo.tsv
@@ -219,13 +218,37 @@ ecolocator gea \
 test (default: every column of the sample data but `sampleID`, `x`, `y`).
 The output has one row per SNP and variable: `snp_id`, `env`, `maf`, `beta`,
 `se`, `z`, `z_cal` (z divided by the square root of the genomic inflation
-factor, as in LFMM2), `p`, `neglog10_p`, and Benjamini-Hochberg `q`.
-`<out-stem>_summary.tsv` gives, per variable, the samples and knots used, the
-SNPs tested, the inflation factor, and the hits at q < 0.05 and q < 0.1.
+factor when that factor is above 1), `p`, `neglog10_p`, and
+Benjamini-Hochberg `q`. `<out-stem>_summary.tsv` gives, per variable, the
+samples and knots used, the SNPs tested, the inflation factor, and the hits
+at q < 0.05 and q < 0.1. The q-values are per SNP, and in simulations more
+than 5% of the SNPs at q < 0.05 were false hits, so treat q as approximate.
+
+By default, the test splits the surface into spatial patterns and weights
+each by how strongly the tested SNPs as a whole follow it. Each SNP is tested
+against the environment with that structure in its covariance: a SNP is a hit
+when its cline with the environment is steeper than the genome's clines along
+the same patterns. The test keeps its power when the environment is itself
+mostly a function of location, as on a smooth gradient or with samples taken
+in demes. `--gamma` (0 to 1, default 0.5) sets how the patterns are weighted
+in the statistic: 1 is generalized least squares, 0 the plain regression
+statistic with the model's standard error.
+
+`--fixed-surface` instead removes the surface from every SNP as a fixed
+covariate: for SNP j and variable e, a least-squares fit of
+`g_j = b0 + b_e * env_e + f(x_hat, y_hat)`. It loses its power when the
+environment is mostly a function of location, because removing the surface
+also removes the environment. With it, `z_cal` is always divided by the
+square root of the inflation factor, as in LFMM2, and fewer knots are used
+when there are fewer than 10 samples per basis function. Use it to reproduce
+results from earlier versions of `ecolocator gea` (where it was the only
+test), when the environment varies over shorter distances than the surface
+captures, or as a more conservative check on the default test's hits.
 
 The inflation factor comes from the tested SNPs. Population structure
 inflates the test more for common than for rare SNPs, so test the SNPs whose
-results you use: `--min-maf` (default 0.05) and `--min-mac` (default 2) set
-that set. `--n-knots` (default 5) sets the spline's knots per axis; fewer
-are used when there are fewer than 10 samples per basis function.
+results you use: `--min-maf` (default 0.05) and `--min-mac` (default 2)
+choose them. `--n-knots` (default 5) sets the spline's knots per axis. The
+surface has `(knots + 2)^2 - 1` patterns, so 5 knots need at least 50
+samples; use fewer knots for smaller samples.
 
