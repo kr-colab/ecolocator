@@ -171,9 +171,10 @@ to one number, for example the penalty that `fit()` chose on all samples.
 ## Location-corrected GEA
 
 `ecolocator.gea.corrected_gea` tests every SNP against every environmental
-variable, with a spline of the predicted location as the correction for
-population structure. The locations must come from models that did not see
-the samples, for example `fit_predict_loo`:
+variable, with a spline surface of the predicted location as the correction
+for population structure; each spatial pattern of the surface is weighted by
+how strongly the genome follows it. The locations must come from models that
+did not see the samples, for example `fit_predict_loo`:
 
 ```python
 from ecolocator.gea import run_corrected_gea
@@ -194,7 +195,10 @@ results, summary = run_corrected_gea(
 `results` has one row per SNP and variable (effect, z, calibrated z, p, and
 Benjamini-Hochberg q); `summary` has one row per variable (the inflation
 factor and the number of hits). `corrected_gea` takes arrays instead of
-files.
+files. Both functions take `gamma` (default 0.5), `fixed_surface` (default
+`False`, the earlier test with the surface as a fixed covariate), and
+`n_knots` (default 5); the `ecolocator gea` section of the command-line guide
+says what each does.
 
 ## SHAP feature attribution
 
