@@ -234,21 +234,21 @@ in demes. `--gamma` (0 to 1, default 0.5) sets how the patterns are weighted
 in the statistic: 1 is generalized least squares, 0 the plain regression
 statistic with the model's standard error.
 
-`--fixed-surface` runs the earlier form of the test: for SNP j and variable
-e, a least-squares fit of `g_j = b0 + b_e * env_e + f(x_hat, y_hat)` with the
-surface `f` as a fixed covariate. It loses its power when the environment is
-a function of location at the scale of the sample, because removing the
-surface also removes the environment. With it, `z_cal` is always divided by
-the square root of the inflation factor, as in LFMM2, and fewer knots are
-used when there are fewer than 10 samples per basis function. Use it to
-reproduce earlier results, when the environment varies over shorter
-distances than the location surface, or as a more conservative check on the
-weighted test's hits.
+`--fixed-surface` instead removes the surface from every SNP as a fixed
+covariate: for SNP j and variable e, a least-squares fit of
+`g_j = b0 + b_e * env_e + f(x_hat, y_hat)`. It loses its power when the
+environment is mostly a function of location, because removing the surface
+also removes the environment. With it, `z_cal` is always divided by the
+square root of the inflation factor, as in LFMM2, and fewer knots are used
+when there are fewer than 10 samples per basis function. Use it to reproduce
+results from earlier versions of `ecolocator gea` (where it was the only
+test), when the environment varies over shorter distances than the surface
+captures, or as a more conservative check on the default test's hits.
 
 The inflation factor comes from the tested SNPs. Population structure
 inflates the test more for common than for rare SNPs, so test the SNPs whose
-results you use: `--min-maf` (default 0.05) and `--min-mac` (default 2) set
-that set. `--n-knots` (default 5) sets the spline's knots per axis. The
+results you use: `--min-maf` (default 0.05) and `--min-mac` (default 2)
+choose them. `--n-knots` (default 5) sets the spline's knots per axis. The
 surface has `(knots + 2)^2 - 1` patterns, so 5 knots need at least 50
 samples; use fewer knots for smaller samples.
 

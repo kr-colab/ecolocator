@@ -196,9 +196,9 @@ results, summary = run_corrected_gea(
 Benjamini-Hochberg q); `summary` has one row per variable (the inflation
 factor and the number of hits). `corrected_gea` takes arrays instead of
 files. Both functions take `gamma` (default 0.5), `fixed_surface` (default
-`False`, the earlier test with the surface as a fixed covariate), and
-`n_knots` (default 5); the `ecolocator gea` section of the command-line guide
-says what each does.
+`False`; `True` removes the surface as a fixed covariate), and `n_knots`
+(default 5); the `ecolocator gea` section of the command-line guide says what
+each does.
 
 ## SHAP feature attribution
 
